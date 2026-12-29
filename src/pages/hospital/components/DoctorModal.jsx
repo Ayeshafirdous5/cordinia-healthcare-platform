@@ -102,17 +102,24 @@ export default function DoctorModal({
       return;
     }
 
-    onSave({
-      name: nameTrimmed,
-      employeeId: empIdTrimmed,
-      department: deptTrimmed,
-      specialization: specTrimmed,
-      phone: formData.phone.trim(),
-      email: formData.email.trim(),
-      status: formData.status,
-    });
+    try {
+      onSave({
+        name: nameTrimmed,
+        employeeId: empIdTrimmed,
+        department: deptTrimmed,
+        specialization: specTrimmed,
+        phone: formData.phone.trim(),
+        email: formData.email.trim(),
+        status: formData.status,
+      });
 
-    onClose();
+      onClose();
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        status: err?.message || 'Unable to update doctor status.',
+      }));
+    }
   };
 
   return (
@@ -196,13 +203,20 @@ export default function DoctorModal({
             <select
               id="status"
               name="status"
-              className="form-input"
+              className={`form-input ${errors.status ? 'form-input-error' : ''}`.trim()}
               value={formData.status}
               onChange={handleChange}
+              aria-invalid={Boolean(errors.status)}
+              aria-describedby={errors.status ? 'status-error' : undefined}
             >
               <option value="Active">Active (Eligible for rounds)</option>
               <option value="Inactive">Inactive (On leave / Not rounding)</option>
             </select>
+            {errors.status && (
+              <span id="status-error" className="form-error-text" role="alert">
+                {errors.status}
+              </span>
+            )}
           </div>
         </div>
 

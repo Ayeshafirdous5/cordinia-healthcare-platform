@@ -8,6 +8,7 @@ import {
   getHospitalStructure,
   saveHospitalStructure,
 } from './hospitalStructureService';
+import { getStaffData } from './clinicalStaffService';
 
 const STORAGE_KEY = 'cordinia_patients';
 
@@ -102,6 +103,77 @@ function freeBed(bedId) {
   }
 }
 
+/**
+ * Validate that a bed exists, is not assigned to another active patient,
+ * and is Available when assigning a new bed.
+ * @param {string} bedId
+ * @param {object} options
+ * @param {PatientRecord[]} options.patients
+ * @param {string | null} [options.currentPatientId=null]
+ * @param {string | null} [options.currentBedId=null]
+ */
+function validateBedForAssignment(bedId, { patients, currentPatientId = null, currentBedId = null }) {
+  if (!bedId) {
+    throw new Error('Please select an available bed.');
+  }
+
+  const structure = getHospitalStructure();
+  const bed = structure.beds.find((b) => b.bedId === bedId);
+  if (!bed) {
+    throw new Error('The selected bed no longer exists. Please select another available bed.');
+  }
+
+  const otherOccupant = patients.find(
+    (p) => p.status === 'Active' && p.bedId === bedId && p.patientId !== currentPatientId
+  );
+  if (otherOccupant) {
+    throw new Error(
+      `This bed is already assigned to another active patient (${otherOccupant.name}). Please select an available bed.`
+    );
+  }
+
+  const isRetainingCurrentBed = Boolean(currentBedId && bedId === currentBedId);
+  if (!isRetainingCurrentBed && bed.status !== 'Available') {
+    throw new Error('The selected bed is no longer available. Please select an available bed.');
+  }
+}
+
+/**
+ * Prevent new or changed assignments to inactive doctors or inactive/maintenance locations.
+ * @param {{ assignedDoctorId: string, floorId: string, wardId: string, roomId: string }} data
+ * @param {PatientRecord | null} [existing=null]
+ */
+function validateActiveAssignments(data, existing = null) {
+  if (!existing || data.assignedDoctorId !== existing.assignedDoctorId) {
+    const doctor = getStaffData().doctors.find((d) => d.doctorId === data.assignedDoctorId);
+    if (!doctor || doctor.status !== 'Active') {
+      throw new Error('The selected doctor is inactive or unavailable. Please choose an active doctor.');
+    }
+  }
+
+  const structure = getHospitalStructure();
+  if (!existing || data.floorId !== existing.floorId) {
+    const floor = structure.floors.find((f) => f.floorId === data.floorId);
+    if (!floor || floor.status !== 'Active') {
+      throw new Error('The selected floor is inactive or unavailable. Please choose an active floor.');
+    }
+  }
+
+  if (!existing || data.wardId !== existing.wardId) {
+    const ward = structure.wards.find((w) => w.wardId === data.wardId);
+    if (!ward || ward.status === 'Inactive') {
+      throw new Error('The selected ward is inactive or unavailable. Please choose an active ward.');
+    }
+  }
+
+  if (!existing || data.roomId !== existing.roomId) {
+    const room = structure.rooms.find((r) => r.roomId === data.roomId);
+    if (!room || room.status === 'Maintenance') {
+      throw new Error('The selected room is under maintenance or unavailable. Please choose another room.');
+    }
+  }
+}
+
 // ─── CRUD ─────────────────────────────────────────────────────────────────────
 
 /**
@@ -111,6 +183,9 @@ function freeBed(bedId) {
  */
 export function addPatient(data) {
   const patients = getPatients();
+  validateActiveAssignments(data);
+  validateBedForAssignment(data.bedId, { patients });
+
   const newPatient = {
     patientId: generatePatientId(),
     name: data.name.trim(),
@@ -134,7 +209,7 @@ export function addPatient(data) {
 
 /**
  * Update an existing active patient.
- * If bedId changes, free the old bed and occupy the new one.
+ * If bedId changes, validate the new bed first, then free the old bed and occupy the new one.
  * Doctor assignment can change independently of bed assignment.
  * @param {string} patientId
  * @param {{ name, age, gender, assignedDoctorId, floorId, wardId, roomId, bedId }} data
@@ -146,8 +221,14 @@ export function updatePatient(patientId, data) {
   if (idx === -1) return null;
 
   const existing = patients[idx];
+  validateActiveAssignments(data, existing);
+  validateBedForAssignment(data.bedId, {
+    patients,
+    currentPatientId: existing.patientId,
+    currentBedId: existing.bedId,
+  });
 
-  // Handle bed swap
+  // Handle bed swap after validation succeeds
   if (data.bedId !== existing.bedId) {
     freeBed(existing.bedId);
     occupyBed(data.bedId);

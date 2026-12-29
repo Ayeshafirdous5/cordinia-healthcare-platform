@@ -12,6 +12,7 @@ import Button from '../../../components/common/Button';
  *   onSave          {(data) => void}
  *   patient         {PatientRecord | null}  — null = add mode
  *   doctors         {DoctorRecord[]}        — active doctors list
+ *   allDoctors      {DoctorRecord[]}        — full doctors list (to preserve inactive current assignment in edit mode)
  *   structure       {{ floors, wards, rooms, beds }}
  */
 export default function PatientModal({
@@ -20,6 +21,7 @@ export default function PatientModal({
   onSave,
   patient = null,
   doctors = [],
+  allDoctors = [],
   structure = { floors: [], wards: [], rooms: [], beds: [] },
 }) {
   const isEditing = Boolean(patient);
@@ -38,10 +40,31 @@ export default function PatientModal({
   const [formData, setFormData] = useState(emptyForm);
   const [errors, setErrors] = useState({});
 
-  // Derived filtered lists for cascading selects
-  const filteredWards = structure.wards.filter((w) => w.floorId === formData.floorId);
+  // Derived doctor options: active doctors, plus currently assigned inactive/missing doctor in edit mode
+  const doctorPool = allDoctors.length > 0 ? allDoctors : doctors;
+  const currentAssignedDoctor =
+    isEditing && patient?.assignedDoctorId
+      ? doctorPool.find((d) => d.doctorId === patient.assignedDoctorId) || null
+      : null;
+  const isCurrentDoctorMissingFromActive =
+    isEditing &&
+    patient?.assignedDoctorId &&
+    !doctors.some((d) => d.doctorId === patient.assignedDoctorId);
+
+  // Derived filtered lists for cascading selects:
+  // only active/available resources for new assignments, plus current assignment when editing.
+  const selectableFloors = structure.floors.filter(
+    (f) => f.status === 'Active' || (isEditing && patient && f.floorId === patient.floorId)
+  );
+  const filteredWards = structure.wards.filter(
+    (w) =>
+      w.floorId === formData.floorId &&
+      (w.status !== 'Inactive' || (isEditing && patient && w.wardId === patient.wardId))
+  );
   const filteredRooms = structure.rooms.filter(
-    (r) => r.wardId === formData.wardId && r.status !== 'Maintenance'
+    (r) =>
+      r.wardId === formData.wardId &&
+      (r.status !== 'Maintenance' || (isEditing && patient && r.roomId === patient.roomId))
   );
   const filteredBeds = structure.beds.filter((b) => {
     if (b.roomId !== formData.roomId) return false;
@@ -142,24 +165,44 @@ export default function PatientModal({
       return;
     }
 
-    onSave({
-      name: formData.name.trim(),
-      age: Number(formData.age),
-      gender: formData.gender,
-      assignedDoctorId: formData.assignedDoctorId,
-      floorId: formData.floorId,
-      wardId: formData.wardId,
-      roomId: formData.roomId,
-      bedId: formData.bedId,
-    });
+    try {
+      onSave({
+        name: formData.name.trim(),
+        age: Number(formData.age),
+        gender: formData.gender,
+        assignedDoctorId: formData.assignedDoctorId,
+        floorId: formData.floorId,
+        wardId: formData.wardId,
+        roomId: formData.roomId,
+        bedId: formData.bedId,
+      });
 
-    onClose();
+      onClose();
+    } catch (err) {
+      const msg = err?.message || 'Unable to save patient record.';
+      const lower = msg.toLowerCase();
+      let field = 'bedId';
+      if (lower.includes('doctor')) field = 'assignedDoctorId';
+      else if (lower.includes('floor')) field = 'floorId';
+      else if (lower.includes('ward')) field = 'wardId';
+      else if (lower.includes('room')) field = 'roomId';
+      setErrors((prev) => ({ ...prev, [field]: msg }));
+    }
   };
 
   // Helper label builders
-  const floorLabel = (f) => `${f.floorName} (Floor ${f.floorNumber})`;
-  const wardLabel = (w) => `${w.wardName} — ${w.wardType}`;
-  const roomLabel = (r) => `Room ${r.roomNumber} (${r.roomType})`;
+  const floorLabel = (f) => {
+    const isCurrentInactive = isEditing && patient && f.floorId === patient.floorId && f.status !== 'Active';
+    return `${f.floorName} (Floor ${f.floorNumber})${isCurrentInactive ? ` [${f.status || 'Inactive'} — current]` : ''}`;
+  };
+  const wardLabel = (w) => {
+    const isCurrentInactive = isEditing && patient && w.wardId === patient.wardId && w.status === 'Inactive';
+    return `${w.wardName} — ${w.wardType}${isCurrentInactive ? ' [Inactive — current]' : ''}`;
+  };
+  const roomLabel = (r) => {
+    const isCurrentMaintenance = isEditing && patient && r.roomId === patient.roomId && r.status === 'Maintenance';
+    return `Room ${r.roomNumber} (${r.roomType})${isCurrentMaintenance ? ' [Maintenance — current]' : ''}`;
+  };
   const bedLabel = (b) => {
     const isCurrent = isEditing && patient && b.bedId === patient.bedId;
     return `${b.bedNumber}${isCurrent ? ' (Current)' : ''}`;
@@ -242,13 +285,19 @@ export default function PatientModal({
               className={`form-input${errors.gender ? ' form-input-error' : ''}`}
               value={formData.gender}
               onChange={handleChange}
+              aria-invalid={Boolean(errors.gender)}
+              aria-describedby={errors.gender ? 'patientGender-error' : undefined}
             >
               <option value="">— Select gender —</option>
               <option value="Male">Male</option>
               <option value="Female">Female</option>
               <option value="Other">Other</option>
             </select>
-            {errors.gender && <span className="form-error">{errors.gender}</span>}
+            {errors.gender && (
+              <span id="patientGender-error" className="form-error-text" role="alert">
+                {errors.gender}
+              </span>
+            )}
           </div>
 
           {/* Row 3: Assigned Doctor */}
@@ -262,17 +311,30 @@ export default function PatientModal({
               className={`form-input${errors.assignedDoctorId ? ' form-input-error' : ''}`}
               value={formData.assignedDoctorId}
               onChange={handleChange}
+              aria-invalid={Boolean(errors.assignedDoctorId)}
+              aria-describedby={errors.assignedDoctorId ? 'assignedDoctorId-error' : undefined}
             >
               <option value="">— Select attending doctor —</option>
+              {isCurrentDoctorMissingFromActive && (
+                <option value={patient.assignedDoctorId}>
+                  {currentAssignedDoctor
+                    ? `${currentAssignedDoctor.name} — ${currentAssignedDoctor.specialization} (${currentAssignedDoctor.department}) [${currentAssignedDoctor.status} — current]`
+                    : `Unlisted doctor (${patient.assignedDoctorId}) [Missing — current]`}
+                </option>
+              )}
               {doctors.map((d) => (
                 <option key={d.doctorId} value={d.doctorId}>
                   {d.name} — {d.specialization} ({d.department})
                 </option>
               ))}
             </select>
-            {errors.assignedDoctorId && <span className="form-error">{errors.assignedDoctorId}</span>}
+            {errors.assignedDoctorId && (
+              <span id="assignedDoctorId-error" className="form-error-text" role="alert">
+                {errors.assignedDoctorId}
+              </span>
+            )}
             {doctors.length === 0 && (
-              <span className="form-help-text" style={{ color: 'var(--color-amber)' }}>
+              <span className="form-help" style={{ color: 'var(--color-amber)' }}>
                 No active doctors found. Please add doctors in Clinical Staff first.
               </span>
             )}
@@ -305,13 +367,19 @@ export default function PatientModal({
               className={`form-input${errors.floorId ? ' form-input-error' : ''}`}
               value={formData.floorId}
               onChange={handleChange}
+              aria-invalid={Boolean(errors.floorId)}
+              aria-describedby={errors.floorId ? 'patientFloor-error' : undefined}
             >
               <option value="">— Select floor —</option>
-              {structure.floors.filter((f) => f.status === 'Active').map((f) => (
+              {selectableFloors.map((f) => (
                 <option key={f.floorId} value={f.floorId}>{floorLabel(f)}</option>
               ))}
             </select>
-            {errors.floorId && <span className="form-error">{errors.floorId}</span>}
+            {errors.floorId && (
+              <span id="patientFloor-error" className="form-error-text" role="alert">
+                {errors.floorId}
+              </span>
+            )}
           </div>
 
           {/* Row 5: Ward */}
@@ -326,15 +394,21 @@ export default function PatientModal({
               value={formData.wardId}
               onChange={handleChange}
               disabled={!formData.floorId}
+              aria-invalid={Boolean(errors.wardId)}
+              aria-describedby={errors.wardId ? 'patientWard-error' : undefined}
             >
               <option value="">— Select ward —</option>
               {filteredWards.map((w) => (
                 <option key={w.wardId} value={w.wardId}>{wardLabel(w)}</option>
               ))}
             </select>
-            {errors.wardId && <span className="form-error">{errors.wardId}</span>}
+            {errors.wardId && (
+              <span id="patientWard-error" className="form-error-text" role="alert">
+                {errors.wardId}
+              </span>
+            )}
             {formData.floorId && filteredWards.length === 0 && (
-              <span className="form-help-text" style={{ color: 'var(--color-amber)' }}>
+              <span className="form-help" style={{ color: 'var(--color-amber)' }}>
                 No wards on this floor. Configure wards in Hospital Structure first.
               </span>
             )}
@@ -352,13 +426,19 @@ export default function PatientModal({
               value={formData.roomId}
               onChange={handleChange}
               disabled={!formData.wardId}
+              aria-invalid={Boolean(errors.roomId)}
+              aria-describedby={errors.roomId ? 'patientRoom-error' : undefined}
             >
               <option value="">— Select room —</option>
               {filteredRooms.map((r) => (
                 <option key={r.roomId} value={r.roomId}>{roomLabel(r)}</option>
               ))}
             </select>
-            {errors.roomId && <span className="form-error">{errors.roomId}</span>}
+            {errors.roomId && (
+              <span id="patientRoom-error" className="form-error-text" role="alert">
+                {errors.roomId}
+              </span>
+            )}
           </div>
 
           {/* Row 7: Bed */}
@@ -373,15 +453,21 @@ export default function PatientModal({
               value={formData.bedId}
               onChange={handleChange}
               disabled={!formData.roomId}
+              aria-invalid={Boolean(errors.bedId)}
+              aria-describedby={errors.bedId ? 'patientBed-error' : undefined}
             >
               <option value="">— Select available bed —</option>
               {filteredBeds.map((b) => (
                 <option key={b.bedId} value={b.bedId}>{bedLabel(b)}</option>
               ))}
             </select>
-            {errors.bedId && <span className="form-error">{errors.bedId}</span>}
+            {errors.bedId && (
+              <span id="patientBed-error" className="form-error-text" role="alert">
+                {errors.bedId}
+              </span>
+            )}
             {formData.roomId && filteredBeds.length === 0 && (
-              <span className="form-help-text" style={{ color: 'var(--color-amber)' }}>
+              <span className="form-help" style={{ color: 'var(--color-amber)' }}>
                 No available beds in this room. All beds are occupied.
               </span>
             )}

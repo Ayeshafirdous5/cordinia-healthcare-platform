@@ -29,8 +29,9 @@ export default function PatientManagement() {
   });
 
   // Dependent data from other services
-  const [activeDoctors, setActiveDoctors] = useState([]);
+  const [allDoctors, setAllDoctors] = useState([]);
   const [structure, setStructure] = useState({ floors: [], wards: [], rooms: [], beds: [] });
+  const activeDoctors = allDoctors.filter((d) => d.status === 'Active');
 
   // Modal states
   const [patientModalOpen, setPatientModalOpen] = useState(false);
@@ -51,14 +52,13 @@ export default function PatientManagement() {
   const loadAll = () => {
     setPatients(getPatients());
     setSummary(getPatientSummary());
-    // Reload structure so bed statuses are fresh
+    // Reload structure and staff so bed statuses and doctor labels are fresh
     setStructure(getHospitalStructure());
+    setAllDoctors(getStaffData().doctors);
   };
 
   useEffect(() => {
     loadAll();
-    const staffData = getStaffData();
-    setActiveDoctors(staffData.doctors.filter((d) => d.status === 'Active'));
   }, []);
 
   // ─── Handlers ─────────────────────────────────────────────────────────────
@@ -74,12 +74,18 @@ export default function PatientManagement() {
   };
 
   const handleSave = (data) => {
-    if (editingPatient) {
-      updatePatient(editingPatient.patientId, data);
-    } else {
-      addPatient(data);
+    try {
+      if (editingPatient) {
+        updatePatient(editingPatient.patientId, data);
+      } else {
+        addPatient(data);
+      }
+      loadAll();
+    } catch (err) {
+      // Refresh stale bed/doctor state so the modal reflects current availability
+      loadAll();
+      throw err;
     }
-    loadAll();
   };
 
   const handleConfirmDischarge = (patient) => {
@@ -95,7 +101,6 @@ export default function PatientManagement() {
   // ─── Display helpers ───────────────────────────────────────────────────────
 
   const getDoctorName = (doctorId) => {
-    const allDoctors = getStaffData().doctors;
     const doc = allDoctors.find((d) => d.doctorId === doctorId);
     return doc ? doc.name : '—';
   };
@@ -409,6 +414,7 @@ export default function PatientManagement() {
         onSave={handleSave}
         patient={editingPatient}
         doctors={activeDoctors}
+        allDoctors={allDoctors}
         structure={structure}
       />
 

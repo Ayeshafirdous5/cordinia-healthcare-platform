@@ -11,6 +11,7 @@ import NurseModal from './components/NurseModal';
 
 import {
   getStaffData,
+  getDoctorActionBlocker,
   addDoctor,
   updateDoctor,
   deleteDoctor,
@@ -44,6 +45,7 @@ export default function ClinicalStaff() {
     id: null,
     name: '',
     roleText: '',
+    blockedReason: '',
   });
 
   const loadData = () => {
@@ -77,12 +79,14 @@ export default function ClinicalStaff() {
   };
 
   const handleConfirmDeleteDoctor = (doc) => {
+    const blocker = getDoctorActionBlocker(doc.doctorId, 'delete', staffData);
     setDeleteDialog({
       isOpen: true,
       type: 'doctor',
       id: doc.doctorId,
       name: doc.name,
       roleText: `${doc.specialization} (${doc.department})`,
+      blockedReason: blocker.reason || '',
     });
   };
 
@@ -113,17 +117,35 @@ export default function ClinicalStaff() {
       id: nurse.nurseId,
       name: nurse.name,
       roleText: `Floor Nurse (${nurse.departmentOrWard})`,
+      blockedReason: '',
     });
   };
 
   // Delete Execution
   const handleExecuteDelete = () => {
     if (deleteDialog.type === 'doctor') {
-      deleteDoctor(deleteDialog.id);
+      const result = deleteDoctor(deleteDialog.id);
+      if (!result.deleted) {
+        setDeleteDialog((prev) => ({
+          ...prev,
+          blockedReason:
+            result.reason ||
+            'Cannot delete doctor while active patients or rounds are assigned.',
+        }));
+        loadData();
+        return;
+      }
     } else if (deleteDialog.type === 'nurse') {
       deleteNurse(deleteDialog.id);
     }
-    setDeleteDialog({ isOpen: false, type: null, id: null, name: '', roleText: '' });
+    setDeleteDialog({
+      isOpen: false,
+      type: null,
+      id: null,
+      name: '',
+      roleText: '',
+      blockedReason: '',
+    });
     loadData();
   };
 
@@ -455,43 +477,67 @@ export default function ClinicalStaff() {
       {/* In-App Delete Confirmation Modal */}
       <Modal
         isOpen={deleteDialog.isOpen}
-        onClose={() => setDeleteDialog((prev) => ({ ...prev, isOpen: false }))}
-        title="Confirm Staff Removal"
+        onClose={() => setDeleteDialog((prev) => ({ ...prev, isOpen: false, blockedReason: '' }))}
+        title={deleteDialog.blockedReason ? 'Removal Blocked' : 'Confirm Staff Removal'}
       >
         <div className="modal-body">
-          <p style={{ fontSize: 'var(--font-size-base)', color: 'var(--color-brand-navy)', marginBottom: '0.75rem' }}>
-            Are you sure you want to remove <strong>{deleteDialog.name}</strong> from the clinical staff directory?
-          </p>
-          <div
-            style={{
-              backgroundColor: 'var(--color-bg-subtle)',
-              border: '1px solid var(--color-border-default)',
-              borderRadius: 'var(--radius-md)',
-              padding: '0.75rem',
-              fontSize: 'var(--font-size-xs)',
-              color: 'var(--color-text-secondary)',
-              lineHeight: 1.5,
-            }}
-          >
-            Role: {deleteDialog.roleText}
-          </div>
+          {deleteDialog.blockedReason ? (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--color-rose-light)',
+                border: '1px solid #fecdd3',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.875rem',
+                fontSize: 'var(--font-size-sm)',
+                color: '#9f1239',
+                lineHeight: 1.5,
+              }}
+            >
+              <strong style={{ display: 'block', marginBottom: '0.25rem' }}>
+                Cannot remove {deleteDialog.name}
+              </strong>
+              {deleteDialog.blockedReason}
+            </div>
+          ) : (
+            <>
+              <p style={{ fontSize: 'var(--font-size-base)', color: 'var(--color-brand-navy)', marginBottom: '0.75rem' }}>
+                Are you sure you want to remove <strong>{deleteDialog.name}</strong> from the clinical staff directory?
+              </p>
+              <div
+                style={{
+                  backgroundColor: 'var(--color-bg-subtle)',
+                  border: '1px solid var(--color-border-default)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '0.75rem',
+                  fontSize: 'var(--font-size-xs)',
+                  color: 'var(--color-text-secondary)',
+                  lineHeight: 1.5,
+                }}
+              >
+                Role: {deleteDialog.roleText}
+              </div>
+            </>
+          )}
         </div>
         <div className="modal-footer">
           <Button
             type="button"
             variant="subtle"
-            onClick={() => setDeleteDialog((prev) => ({ ...prev, isOpen: false }))}
+            onClick={() => setDeleteDialog((prev) => ({ ...prev, isOpen: false, blockedReason: '' }))}
           >
-            Cancel
+            {deleteDialog.blockedReason ? 'Close' : 'Cancel'}
           </Button>
-          <button
-            type="button"
-            className="btn"
-            style={{ backgroundColor: 'var(--color-rose)', color: '#ffffff' }}
-            onClick={handleExecuteDelete}
-          >
-            Remove Staff Member
-          </button>
+          {!deleteDialog.blockedReason && (
+            <button
+              type="button"
+              className="btn"
+              style={{ backgroundColor: 'var(--color-rose)', color: '#ffffff' }}
+              onClick={handleExecuteDelete}
+            >
+              Remove Staff Member
+            </button>
+          )}
         </div>
       </Modal>
     </div>
