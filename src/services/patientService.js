@@ -11,6 +11,8 @@ import {
 import { getStaffData } from './clinicalStaffService';
 
 const STORAGE_KEY = 'cordinia_patients';
+const ROUNDS_STORAGE_KEY = 'cordinia_doctor_rounds';
+const ROUND_PATIENTS_STORAGE_KEY = 'cordinia_round_patients';
 
 /**
  * @typedef {Object} PatientRecord
@@ -251,14 +253,95 @@ export function updatePatient(patientId, data) {
 }
 
 /**
- * Discharge a patient (soft delete). Frees their bed.
+ * Read active doctor round IDs directly from localStorage to avoid circular imports.
+ * @returns {Set<string>}
+ */
+function getActiveRoundIds() {
+  try {
+    const raw = localStorage.getItem(ROUNDS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((r) => r.status === 'ACTIVE').map((r) => r.roundId));
+  } catch (err) {
+    console.warn('Failed to read active rounds while checking discharge safety:', err);
+    return new Set();
+  }
+}
+
+/**
+ * Read round queue entries directly from localStorage to avoid circular imports.
+ * @returns {Array<{ roundId?: string, patientId?: string, status?: string }>}
+ */
+function getStoredRoundPatients() {
+  try {
+    const raw = localStorage.getItem(ROUND_PATIENTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    console.warn('Failed to read round queue while checking discharge safety:', err);
+    return [];
+  }
+}
+
+/**
+ * Check whether discharging a patient is blocked because they are CURRENT or
+ * WAITING in an ACTIVE doctor round.
  * @param {string} patientId
- * @returns {PatientRecord | null}
+ * @param {PatientRecord[]} [existingPatients]
+ * @returns {{ blocked: boolean, entryStatus: 'CURRENT' | 'WAITING' | null, reason: string | null }}
+ */
+export function getPatientDischargeBlocker(patientId, existingPatients = null) {
+  const activeRoundIds = getActiveRoundIds();
+  if (activeRoundIds.size === 0) {
+    return { blocked: false, entryStatus: null, reason: null };
+  }
+
+  const activeEntry = getStoredRoundPatients().find(
+    (entry) =>
+      activeRoundIds.has(entry.roundId) &&
+      entry.patientId === patientId &&
+      (entry.status === 'CURRENT' || entry.status === 'WAITING')
+  );
+
+  if (!activeEntry) {
+    return { blocked: false, entryStatus: null, reason: null };
+  }
+
+  const patients = existingPatients || getPatients();
+  const patient = patients.find((p) => p.patientId === patientId);
+  const patientLabel = patient ? patient.name : 'this patient';
+
+  const reason =
+    activeEntry.status === 'CURRENT'
+      ? `Cannot discharge ${patientLabel}: patient is currently being visited in an active doctor round. Advance or complete the active round first.`
+      : `Cannot discharge ${patientLabel}: patient is waiting in an active doctor round queue. Complete the round or advance past them before discharging.`;
+
+  return {
+    blocked: true,
+    entryStatus: activeEntry.status,
+    reason,
+  };
+}
+
+/**
+ * Discharge a patient (soft delete). Frees their bed.
+ * Blocked if the patient is CURRENT or WAITING in an ACTIVE doctor round.
+ * @param {string} patientId
+ * @returns {{ discharged: boolean, patient?: PatientRecord, reason?: string }}
  */
 export function dischargePatient(patientId) {
   const patients = getPatients();
   const idx = patients.findIndex((p) => p.patientId === patientId);
-  if (idx === -1) return null;
+  if (idx === -1) {
+    return { discharged: false, reason: 'Patient record could not be found.' };
+  }
+
+  const blocker = getPatientDischargeBlocker(patientId, patients);
+  if (blocker.blocked) {
+    return { discharged: false, reason: blocker.reason };
+  }
 
   // Free bed first, then mark discharged
   freeBed(patients[idx].bedId);
@@ -269,7 +352,7 @@ export function dischargePatient(patientId) {
   };
 
   savePatients(patients);
-  return patients[idx];
+  return { discharged: true, patient: patients[idx] };
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────────

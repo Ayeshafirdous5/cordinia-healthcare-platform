@@ -10,6 +10,7 @@ import PatientModal from './components/PatientModal';
 
 import {
   getPatients,
+  getPatientDischargeBlocker,
   addPatient,
   updatePatient,
   dischargePatient,
@@ -42,6 +43,7 @@ export default function PatientManagement() {
     isOpen: false,
     patientId: null,
     name: '',
+    blockedReason: '',
   });
 
   // Search
@@ -89,12 +91,29 @@ export default function PatientManagement() {
   };
 
   const handleConfirmDischarge = (patient) => {
-    setDischargeDialog({ isOpen: true, patientId: patient.patientId, name: patient.name });
+    const blocker = getPatientDischargeBlocker(patient.patientId, patients);
+    setDischargeDialog({
+      isOpen: true,
+      patientId: patient.patientId,
+      name: patient.name,
+      blockedReason: blocker.reason || '',
+    });
   };
 
   const handleExecuteDischarge = () => {
-    dischargePatient(dischargeDialog.patientId);
-    setDischargeDialog({ isOpen: false, patientId: null, name: '' });
+    const result = dischargePatient(dischargeDialog.patientId);
+    if (!result?.discharged) {
+      setDischargeDialog((prev) => ({
+        ...prev,
+        blockedReason:
+          result?.reason ||
+          'Discharge is blocked because this patient is part of an active doctor round.',
+      }));
+      loadAll();
+      return;
+    }
+
+    setDischargeDialog({ isOpen: false, patientId: null, name: '', blockedReason: '' });
     loadAll();
   };
 
@@ -421,48 +440,72 @@ export default function PatientManagement() {
       {/* Discharge Confirmation Modal */}
       <Modal
         isOpen={dischargeDialog.isOpen}
-        onClose={() => setDischargeDialog((prev) => ({ ...prev, isOpen: false }))}
-        title="Confirm Patient Discharge"
+        onClose={() => setDischargeDialog((prev) => ({ ...prev, isOpen: false, blockedReason: '' }))}
+        title={dischargeDialog.blockedReason ? 'Discharge Blocked' : 'Confirm Patient Discharge'}
       >
         <div className="modal-body">
-          <p style={{ fontSize: 'var(--font-size-base)', color: 'var(--color-brand-navy)', marginBottom: '0.75rem' }}>
-            Are you sure you want to discharge <strong>{dischargeDialog.name}</strong>?
-          </p>
-          <div
-            style={{
-              backgroundColor: 'var(--color-bg-subtle)',
-              border: '1px solid var(--color-border-default)',
-              borderRadius: 'var(--radius-md)',
-              padding: '0.75rem',
-              fontSize: 'var(--font-size-xs)',
-              color: 'var(--color-text-secondary)',
-              lineHeight: 1.6,
-            }}
-          >
-            <strong>What happens:</strong>
-            <ul style={{ margin: '0.4rem 0 0 1.1rem', padding: 0 }}>
-              <li>Patient status will be set to <strong>Discharged</strong>.</li>
-              <li>Their bed will be marked <strong>Available</strong> for new assignments.</li>
-              <li>This action cannot be undone in the current version.</li>
-            </ul>
-          </div>
+          {dischargeDialog.blockedReason ? (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--color-rose-light)',
+                border: '1px solid #fecdd3',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.875rem',
+                fontSize: 'var(--font-size-sm)',
+                color: '#9f1239',
+                lineHeight: 1.5,
+              }}
+            >
+              <strong style={{ display: 'block', marginBottom: '0.25rem' }}>
+                Cannot discharge {dischargeDialog.name}
+              </strong>
+              {dischargeDialog.blockedReason}
+            </div>
+          ) : (
+            <>
+              <p style={{ fontSize: 'var(--font-size-base)', color: 'var(--color-brand-navy)', marginBottom: '0.75rem' }}>
+                Are you sure you want to discharge <strong>{dischargeDialog.name}</strong>?
+              </p>
+              <div
+                style={{
+                  backgroundColor: 'var(--color-bg-subtle)',
+                  border: '1px solid var(--color-border-default)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '0.75rem',
+                  fontSize: 'var(--font-size-xs)',
+                  color: 'var(--color-text-secondary)',
+                  lineHeight: 1.6,
+                }}
+              >
+                <strong>What happens:</strong>
+                <ul style={{ margin: '0.4rem 0 0 1.1rem', padding: 0 }}>
+                  <li>Patient status will be set to <strong>Discharged</strong>.</li>
+                  <li>Their bed will be marked <strong>Available</strong> for new assignments.</li>
+                  <li>This action cannot be undone in the current version.</li>
+                </ul>
+              </div>
+            </>
+          )}
         </div>
         <div className="modal-footer">
           <Button
             type="button"
             variant="subtle"
-            onClick={() => setDischargeDialog((prev) => ({ ...prev, isOpen: false }))}
+            onClick={() => setDischargeDialog((prev) => ({ ...prev, isOpen: false, blockedReason: '' }))}
           >
-            Cancel
+            {dischargeDialog.blockedReason ? 'Close' : 'Cancel'}
           </Button>
-          <button
-            type="button"
-            className="btn"
-            style={{ backgroundColor: 'var(--color-amber)', color: '#ffffff' }}
-            onClick={handleExecuteDischarge}
-          >
-            Confirm Discharge
-          </button>
+          {!dischargeDialog.blockedReason && (
+            <button
+              type="button"
+              className="btn"
+              style={{ backgroundColor: 'var(--color-amber)', color: '#ffffff' }}
+              onClick={handleExecuteDischarge}
+            >
+              Confirm Discharge
+            </button>
+          )}
         </div>
       </Modal>
     </div>

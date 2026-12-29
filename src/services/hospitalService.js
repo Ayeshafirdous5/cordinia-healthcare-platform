@@ -21,23 +21,40 @@ const STORAGE_KEY = 'cordinia_hospital_workspace';
  */
 
 /**
- * Save newly registered hospital workspace to local storage.
+ * Save or update the hospital workspace in local storage.
+ * When a workspace already exists, preserves hospitalId, createdAt, and status
+ * and records updatedAt.
  * @param {Omit<HospitalRecord, 'hospitalId' | 'createdAt' | 'status'>} inputData
  * @returns {HospitalRecord}
  */
 export function saveHospitalWorkspace(inputData) {
-  const record = {
-    hospitalId: `proto-hosp-${Date.now().toString(36)}`,
-    hospitalName: inputData.hospitalName?.trim() || '',
-    registrationId: inputData.registrationId?.trim() || '',
-    location: inputData.location?.trim() || '',
-    contactEmail: inputData.contactEmail?.trim() || '',
-    contactPhone: inputData.contactPhone?.trim() || '',
-    floorCount: Number(inputData.floorCount) || 1,
-    wardCount: Number(inputData.wardCount) || 1,
-    createdAt: new Date().toISOString(),
-    status: 'workspace_created',
-  };
+  const existing = getHospitalWorkspace();
+  const now = new Date().toISOString();
+
+  const record = existing
+    ? {
+        ...existing,
+        hospitalName: inputData.hospitalName?.trim() || '',
+        registrationId: inputData.registrationId?.trim() || '',
+        location: inputData.location?.trim() || '',
+        contactEmail: inputData.contactEmail?.trim() || '',
+        contactPhone: inputData.contactPhone?.trim() || '',
+        floorCount: Number(inputData.floorCount) || 1,
+        wardCount: Number(inputData.wardCount) || 1,
+        updatedAt: now,
+      }
+    : {
+        hospitalId: `proto-hosp-${Date.now().toString(36)}`,
+        hospitalName: inputData.hospitalName?.trim() || '',
+        registrationId: inputData.registrationId?.trim() || '',
+        location: inputData.location?.trim() || '',
+        contactEmail: inputData.contactEmail?.trim() || '',
+        contactPhone: inputData.contactPhone?.trim() || '',
+        floorCount: Number(inputData.floorCount) || 1,
+        wardCount: Number(inputData.wardCount) || 1,
+        createdAt: now,
+        status: 'workspace_created',
+      };
 
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(record));

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import FormField from '../../components/common/FormField';
 import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
-import { saveHospitalWorkspace } from '../../services/hospitalService';
+import Modal from '../../components/common/Modal';
+import { getHospitalWorkspace, saveHospitalWorkspace } from '../../services/hospitalService';
 
 export default function HospitalRegister() {
   const navigate = useNavigate();
@@ -20,6 +21,24 @@ export default function HospitalRegister() {
 
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
+  const [existingWorkspace, setExistingWorkspace] = useState(null);
+  const [confirmUpdateOpen, setConfirmUpdateOpen] = useState(false);
+
+  useEffect(() => {
+    const existing = getHospitalWorkspace();
+    if (existing) {
+      setExistingWorkspace(existing);
+      setFormData({
+        hospitalName: existing.hospitalName || '',
+        registrationId: existing.registrationId || '',
+        location: existing.location || '',
+        contactEmail: existing.contactEmail || '',
+        contactPhone: existing.contactPhone || '',
+        floorCount: existing.floorCount !== undefined ? String(existing.floorCount) : '',
+        wardCount: existing.wardCount !== undefined ? String(existing.wardCount) : '',
+      });
+    }
+  }, []);
 
   const validateField = (name, value) => {
     let error = '';
@@ -116,7 +135,16 @@ export default function HospitalRegister() {
       return;
     }
 
-    // Save locally via hospital service
+    if (existingWorkspace) {
+      setConfirmUpdateOpen(true);
+      return;
+    }
+
+    persistWorkspace();
+  };
+
+  const persistWorkspace = () => {
+    // Save locally via hospital service (preserves ID/createdAt/status when updating)
     saveHospitalWorkspace({
       hospitalName: formData.hospitalName,
       registrationId: formData.registrationId,
@@ -127,6 +155,7 @@ export default function HospitalRegister() {
       wardCount: Number(formData.wardCount),
     });
 
+    setConfirmUpdateOpen(false);
     // Navigate to hospital workspace
     navigate('/hospital/workspace');
   };
@@ -144,11 +173,31 @@ export default function HospitalRegister() {
       {/* Page Title & Context */}
       <div style={{ marginBottom: '2.5rem' }}>
         <h1 style={{ fontSize: 'clamp(1.75rem, 4vw, 2.25rem)', marginBottom: '0.75rem', letterSpacing: '-0.02em' }}>
-          Create your hospital workspace
+          {existingWorkspace ? 'Update your hospital workspace' : 'Create your hospital workspace'}
         </h1>
         <p style={{ fontSize: 'var(--font-size-base)', color: 'var(--color-text-secondary)', lineHeight: 1.6, maxWidth: '640px' }}>
-          Set up your hospital on Cordinia. You can configure staff, wards, rooms, and patient assignments after registration.
+          {existingWorkspace
+            ? 'Review or update your saved hospital details below. Saving changes will preserve your workspace ID and all existing floors, wards, staff, and patients.'
+            : 'Set up your hospital on Cordinia. You can configure staff, wards, rooms, and patient assignments after registration.'}
         </p>
+
+        {existingWorkspace && (
+          <div
+            role="status"
+            style={{
+              marginTop: '1.25rem',
+              backgroundColor: 'var(--color-brand-primary-light)',
+              border: '1px solid #bae6fd',
+              borderRadius: 'var(--radius-md)',
+              padding: '0.875rem 1rem',
+              fontSize: 'var(--font-size-sm)',
+              color: 'var(--color-brand-navy)',
+              lineHeight: 1.5,
+            }}
+          >
+            <strong>Existing workspace loaded:</strong> {existingWorkspace.hospitalName} ({existingWorkspace.registrationId}). Updating these details will not delete your floors, wards, rooms, staff, or patient records.
+          </div>
+        )}
       </div>
 
       {/* Registration Form */}
@@ -303,13 +352,51 @@ export default function HospitalRegister() {
         {/* Submit Actions */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '2rem' }}>
           <Button type="submit" variant="primary" size="lg" fullWidth>
-            Create Hospital Workspace &rarr;
+            {existingWorkspace ? 'Update Hospital Workspace →' : 'Create Hospital Workspace →'}
           </Button>
           <div style={{ textAlign: 'center', fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)' }}>
             Hospital workspace configurations can be edited after initialization.
           </div>
         </div>
       </form>
+
+      {/* Update Confirmation Modal */}
+      <Modal
+        isOpen={confirmUpdateOpen}
+        onClose={() => setConfirmUpdateOpen(false)}
+        title="Confirm Workspace Update"
+      >
+        <div className="modal-body">
+          <p style={{ fontSize: 'var(--font-size-base)', color: 'var(--color-brand-navy)', marginBottom: '0.75rem' }}>
+            Are you sure you want to update your hospital workspace details for <strong>{formData.hospitalName.trim()}</strong>?
+          </p>
+          <div
+            style={{
+              backgroundColor: 'var(--color-bg-subtle)',
+              border: '1px solid var(--color-border-default)',
+              borderRadius: 'var(--radius-md)',
+              padding: '0.75rem',
+              fontSize: 'var(--font-size-xs)',
+              color: 'var(--color-text-secondary)',
+              lineHeight: 1.6,
+            }}
+          >
+            Your existing workspace ID, creation date, status, floors, wards, rooms, clinical staff, and patient records will be preserved.
+          </div>
+        </div>
+        <div className="modal-footer">
+          <Button
+            type="button"
+            variant="subtle"
+            onClick={() => setConfirmUpdateOpen(false)}
+          >
+            Cancel
+          </Button>
+          <Button type="button" variant="primary" onClick={persistWorkspace}>
+            Confirm Update
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }

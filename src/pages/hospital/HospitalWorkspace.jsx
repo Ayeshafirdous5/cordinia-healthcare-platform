@@ -140,7 +140,7 @@ export default function HospitalWorkspace() {
             <StatusIndicator status="active" label="Initial Setup Stage" />
           </div>
           <Link to="/hospital/register" className="btn btn-outline btn-sm">
-            &larr; Re-register Facility
+            {isDemoData ? 'Register Facility' : 'Edit Facility Details'}
           </Link>
         </div>
 
@@ -170,7 +170,9 @@ export default function HospitalWorkspace() {
               Registration details confirmed during workspace onboarding
             </span>
           </div>
-          <Badge variant="teal">Verified Local Record</Badge>
+          <Badge variant={isDemoData ? 'amber' : 'teal'}>
+            {isDemoData ? 'Sample Preview Data' : 'Saved Local Record'}
+          </Badge>
         </div>
 
         <div
