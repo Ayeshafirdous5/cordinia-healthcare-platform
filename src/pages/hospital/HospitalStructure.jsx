@@ -13,6 +13,7 @@ import RoomModal from './components/RoomModal';
 import { getHospitalWorkspace, getDefaultWorkspace } from '../../services/hospitalService';
 import {
   getHospitalStructure,
+  getStructureDeletionBlocker,
   addFloor,
   updateFloor,
   deleteFloor,
@@ -55,6 +56,7 @@ export default function HospitalStructure() {
     id: null,
     name: '',
     childrenCountText: '',
+    blockedReason: '',
   });
 
   // Load workspace and structure
@@ -116,10 +118,13 @@ export default function HospitalStructure() {
     const floorWards = structure.wards.filter((w) => w.floorId === floor.floorId);
     const wardIds = floorWards.map((w) => w.wardId);
     const floorRooms = structure.rooms.filter((r) => wardIds.includes(r.wardId));
+    const roomIds = floorRooms.map((r) => r.roomId);
+    const floorBeds = structure.beds.filter((b) => roomIds.includes(b.roomId));
+    const blocker = getStructureDeletionBlocker('floor', floor.floorId, structure);
 
     let childrenText = '';
     if (floorWards.length > 0) {
-      childrenText = `This will also permanently delete ${floorWards.length} ward(s) and ${floorRooms.length} room(s) on this floor.`;
+      childrenText = `This will also permanently delete ${floorWards.length} ward(s), ${floorRooms.length} room(s), and ${floorBeds.length} bed(s) on this floor.`;
     }
 
     setDeleteDialog({
@@ -128,6 +133,7 @@ export default function HospitalStructure() {
       id: floor.floorId,
       name: floor.floorName,
       childrenCountText: childrenText,
+      blockedReason: blocker.reason || '',
     });
   };
 
@@ -158,6 +164,7 @@ export default function HospitalStructure() {
 
   const confirmDeleteWard = (ward) => {
     const wardRooms = structure.rooms.filter((r) => r.wardId === ward.wardId);
+    const blocker = getStructureDeletionBlocker('ward', ward.wardId, structure);
     let childrenText = '';
     if (wardRooms.length > 0) {
       childrenText = `This will also permanently delete ${wardRooms.length} room(s) and their associated beds in this ward.`;
@@ -169,6 +176,7 @@ export default function HospitalStructure() {
       id: ward.wardId,
       name: ward.wardName,
       childrenCountText: childrenText,
+      blockedReason: blocker.reason || '',
     });
   };
 
@@ -196,12 +204,14 @@ export default function HospitalStructure() {
   };
 
   const confirmDeleteRoom = (room) => {
+    const blocker = getStructureDeletionBlocker('room', room.roomId, structure);
     setDeleteDialog({
       isOpen: true,
       type: 'room',
       id: room.roomId,
       name: `Room ${room.roomNumber}`,
       childrenCountText: `This will remove all beds associated with this room.`,
+      blockedReason: blocker.reason || '',
     });
   };
 
@@ -209,14 +219,34 @@ export default function HospitalStructure() {
   // DELETE EXECUTION
   // ==========================================
   const handleExecuteDelete = () => {
+    let result = { deleted: false };
     if (deleteDialog.type === 'floor') {
-      deleteFloor(deleteDialog.id);
+      result = deleteFloor(deleteDialog.id);
     } else if (deleteDialog.type === 'ward') {
-      deleteWard(deleteDialog.id);
+      result = deleteWard(deleteDialog.id);
     } else if (deleteDialog.type === 'room') {
-      deleteRoom(deleteDialog.id);
+      result = deleteRoom(deleteDialog.id);
     }
-    setDeleteDialog({ isOpen: false, type: null, id: null, name: '', childrenCountText: '' });
+
+    if (!result.deleted) {
+      setDeleteDialog((prev) => ({
+        ...prev,
+        blockedReason:
+          result.reason ||
+          'Deletion is blocked because occupied beds or active patient assignments exist.',
+      }));
+      refreshStructure();
+      return;
+    }
+
+    setDeleteDialog({
+      isOpen: false,
+      type: null,
+      id: null,
+      name: '',
+      childrenCountText: '',
+      blockedReason: '',
+    });
     refreshStructure();
   };
 
@@ -533,12 +563,19 @@ export default function HospitalStructure() {
 
                                             {/* Visual Bed Representation */}
                                             <div className="bed-chip-container">
-                                              {roomBeds.map((bed) => (
-                                                <span key={bed.bedId} className="bed-chip bed-chip-available">
-                                                  <span className="status-dot status-dot-active" />
-                                                  {bed.bedNumber}
-                                                </span>
-                                              ))}
+                                              {roomBeds.map((bed) => {
+                                                const isOccupied = bed.status === 'Occupied';
+                                                return (
+                                                  <span
+                                                    key={bed.bedId}
+                                                    className={`bed-chip ${isOccupied ? 'bed-chip-occupied' : 'bed-chip-available'}`}
+                                                    title={`${bed.bedNumber} — ${isOccupied ? 'Occupied' : 'Available'}`}
+                                                  >
+                                                    <span className={`status-dot ${isOccupied ? 'status-dot-occupied' : 'status-dot-active'}`} />
+                                                    {bed.bedNumber} ({isOccupied ? 'Occupied' : 'Available'})
+                                                  </span>
+                                                );
+                                              })}
                                             </div>
                                           </div>
                                         </div>
@@ -593,45 +630,69 @@ export default function HospitalStructure() {
       {/* Delete Confirmation Modal */}
       <Modal
         isOpen={deleteDialog.isOpen}
-        onClose={() => setDeleteDialog((prev) => ({ ...prev, isOpen: false }))}
-        title="Confirm Deletion"
+        onClose={() => setDeleteDialog((prev) => ({ ...prev, isOpen: false, blockedReason: '' }))}
+        title={deleteDialog.blockedReason ? 'Deletion Blocked' : 'Confirm Deletion'}
       >
         <div className="modal-body">
-          <p style={{ fontSize: 'var(--font-size-base)', color: 'var(--color-brand-navy)', marginBottom: '0.75rem' }}>
-            Are you sure you want to delete <strong>{deleteDialog.name}</strong>?
-          </p>
-          {deleteDialog.childrenCountText && (
+          {deleteDialog.blockedReason ? (
             <div
+              role="alert"
               style={{
                 backgroundColor: 'var(--color-rose-light)',
                 border: '1px solid #fecdd3',
                 borderRadius: 'var(--radius-md)',
-                padding: '0.75rem',
-                fontSize: 'var(--font-size-xs)',
-                color: 'var(--color-rose)',
+                padding: '0.875rem',
+                fontSize: 'var(--font-size-sm)',
+                color: '#9f1239',
                 lineHeight: 1.5,
               }}
             >
-              {deleteDialog.childrenCountText}
+              <strong style={{ display: 'block', marginBottom: '0.25rem' }}>
+                Cannot delete {deleteDialog.name}
+              </strong>
+              {deleteDialog.blockedReason}
             </div>
+          ) : (
+            <>
+              <p style={{ fontSize: 'var(--font-size-base)', color: 'var(--color-brand-navy)', marginBottom: '0.75rem' }}>
+                Are you sure you want to delete <strong>{deleteDialog.name}</strong>?
+              </p>
+              {deleteDialog.childrenCountText && (
+                <div
+                  style={{
+                    backgroundColor: 'var(--color-rose-light)',
+                    border: '1px solid #fecdd3',
+                    borderRadius: 'var(--radius-md)',
+                    padding: '0.75rem',
+                    fontSize: 'var(--font-size-xs)',
+                    color: 'var(--color-rose)',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {deleteDialog.childrenCountText}
+                </div>
+              )}
+            </>
           )}
         </div>
         <div className="modal-footer">
           <Button
             type="button"
             variant="subtle"
-            onClick={() => setDeleteDialog((prev) => ({ ...prev, isOpen: false }))}
+            onClick={() => setDeleteDialog((prev) => ({ ...prev, isOpen: false, blockedReason: '' }))}
           >
-            Cancel
+            {deleteDialog.blockedReason ? 'Close' : 'Cancel'}
           </Button>
-          <button
-            type="button"
-            className="btn"
-            style={{ backgroundColor: 'var(--color-rose)', color: '#ffffff' }}
-            onClick={handleExecuteDelete}
-          >
-            Delete Permanently
-          </button>
+          {!deleteDialog.blockedReason && (
+            <button
+              type="button"
+              className="btn"
+              style={{ backgroundColor: 'var(--color-rose)', color: '#ffffff' }}
+              onClick={handleExecuteDelete}
+            >
+              Delete Permanently
+            </button>
+          )}
         </div>
       </Modal>
     </div>

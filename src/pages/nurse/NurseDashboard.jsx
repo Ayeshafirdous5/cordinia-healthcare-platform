@@ -66,7 +66,7 @@ export default function NurseDashboard() {
         </h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem' }}>
           {nurseCapabilities.map((item, idx) => (
-            <Card key={idx} hover>
+            <Card key={idx}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
                 <Badge variant="teal">{item.badge}</Badge>
                 <StatusIndicator status={item.statusType} label={item.status} />

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 
 // Layouts
 import PublicLayout from '../layouts/PublicLayout';
@@ -41,6 +41,10 @@ export default function AppRoutes() {
         <Route path="/patient" element={<PatientDashboard />} />
         <Route path="/patient/access" element={<PatientAccess />} />
       </Route>
+
+      {/* Route Aliases */}
+      <Route path="/hospital" element={<Navigate to="/hospital/workspace" replace />} />
+      <Route path="/workspace" element={<Navigate to="/hospital/workspace" replace />} />
     </Routes>
   );
 }

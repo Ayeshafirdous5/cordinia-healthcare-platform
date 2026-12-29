@@ -5,6 +5,7 @@
  */
 
 const STORAGE_KEY = 'cordinia_hospital_structure';
+const PATIENTS_STORAGE_KEY = 'cordinia_patients';
 
 /**
  * @typedef {Object} BedRecord
@@ -98,6 +99,100 @@ function generateId(prefix) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
 }
 
+/**
+ * Read active patients from localStorage without importing patientService
+ * (avoids circular module dependency).
+ * @returns {Array<{ patientId?: string, floorId?: string, wardId?: string, roomId?: string, bedId?: string, status?: string }>}
+ */
+function getActivePatients() {
+  try {
+    const raw = localStorage.getItem(PATIENTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((p) => p.status === 'Active') : [];
+  } catch (err) {
+    console.warn('Failed to read patients while checking structure safety:', err);
+    return [];
+  }
+}
+
+/**
+ * Build a human-readable reason when occupied beds or active patients block deletion.
+ * @param {string} entityLabel
+ * @param {number} occupiedBedCount
+ * @param {number} activePatientCount
+ * @returns {string | null}
+ */
+function formatDeletionBlockReason(entityLabel, occupiedBedCount, activePatientCount) {
+  if (occupiedBedCount === 0 && activePatientCount === 0) return null;
+
+  const details = [];
+  if (occupiedBedCount > 0) {
+    details.push(`${occupiedBedCount} occupied bed${occupiedBedCount === 1 ? '' : 's'}`);
+  }
+  if (activePatientCount > 0) {
+    details.push(`${activePatientCount} active patient assignment${activePatientCount === 1 ? '' : 's'}`);
+  }
+
+  return `Cannot delete ${entityLabel}: it contains ${details.join(' and ')}. Reassign or discharge patients first.`;
+}
+
+/**
+ * Check whether deleting a floor, ward, or room is blocked by occupied beds
+ * or active patient assignments.
+ * @param {'floor' | 'ward' | 'room'} type
+ * @param {string} id
+ * @param {HospitalStructure} [existingStructure]
+ * @returns {{ blocked: boolean, occupiedBedCount: number, activePatientCount: number, reason: string | null }}
+ */
+export function getStructureDeletionBlocker(type, id, existingStructure = null) {
+  const structure = existingStructure || getHospitalStructure();
+  const activePatients = getActivePatients();
+
+  let entityLabel = type;
+  let scopedBeds = [];
+  let activePatientCount = 0;
+
+  if (type === 'floor') {
+    const floor = structure.floors.find((f) => f.floorId === id);
+    entityLabel = floor ? `floor "${floor.floorName}"` : 'this floor';
+    const wardIds = structure.wards.filter((w) => w.floorId === id).map((w) => w.wardId);
+    const roomIds = structure.rooms.filter((r) => wardIds.includes(r.wardId)).map((r) => r.roomId);
+    scopedBeds = structure.beds.filter((b) => roomIds.includes(b.roomId));
+    const bedIds = new Set(scopedBeds.map((b) => b.bedId));
+    activePatientCount = activePatients.filter(
+      (p) => p.floorId === id || wardIds.includes(p.wardId) || roomIds.includes(p.roomId) || bedIds.has(p.bedId)
+    ).length;
+  } else if (type === 'ward') {
+    const ward = structure.wards.find((w) => w.wardId === id);
+    entityLabel = ward ? `ward "${ward.wardName}"` : 'this ward';
+    const roomIds = structure.rooms.filter((r) => r.wardId === id).map((r) => r.roomId);
+    scopedBeds = structure.beds.filter((b) => roomIds.includes(b.roomId));
+    const bedIds = new Set(scopedBeds.map((b) => b.bedId));
+    activePatientCount = activePatients.filter(
+      (p) => p.wardId === id || roomIds.includes(p.roomId) || bedIds.has(p.bedId)
+    ).length;
+  } else if (type === 'room') {
+    const room = structure.rooms.find((r) => r.roomId === id);
+    entityLabel = room ? `Room ${room.roomNumber}` : 'this room';
+    scopedBeds = structure.beds.filter((b) => b.roomId === id);
+    const bedIds = new Set(scopedBeds.map((b) => b.bedId));
+    activePatientCount = activePatients.filter(
+      (p) => p.roomId === id || bedIds.has(p.bedId)
+    ).length;
+  }
+
+  const occupiedBedCount = scopedBeds.filter((b) => b.status === 'Occupied').length;
+  const reason = formatDeletionBlockReason(entityLabel, occupiedBedCount, activePatientCount);
+
+  return {
+    blocked: Boolean(reason),
+    occupiedBedCount,
+    activePatientCount,
+    reason,
+  };
+}
+
 // ==========================================
 // FLOOR OPERATIONS
 // ==========================================
@@ -149,10 +244,16 @@ export function updateFloor(floorId, { floorName, floorNumber, status = 'Active'
 
 /**
  * Delete a floor with cascade to its wards, rooms, and beds.
+ * Blocked if any occupied beds or active patient assignments exist on this floor.
  * @param {string} floorId
+ * @returns {{ deleted: boolean, reason?: string }}
  */
 export function deleteFloor(floorId) {
   const structure = getHospitalStructure();
+  const blocker = getStructureDeletionBlocker('floor', floorId, structure);
+  if (blocker.blocked) {
+    return { deleted: false, reason: blocker.reason };
+  }
 
   // Find wards on this floor
   const wardIdsToDelete = structure.wards
@@ -171,6 +272,7 @@ export function deleteFloor(floorId) {
   structure.beds = structure.beds.filter((b) => !roomIdsToDelete.includes(b.roomId));
 
   saveHospitalStructure(structure);
+  return { deleted: true };
 }
 
 // ==========================================
@@ -222,10 +324,16 @@ export function updateWard(wardId, { floorId, wardName, wardType, status = 'Acti
 
 /**
  * Delete a ward with cascade to its rooms and beds.
+ * Blocked if any occupied beds or active patient assignments exist in this ward.
  * @param {string} wardId
+ * @returns {{ deleted: boolean, reason?: string }}
  */
 export function deleteWard(wardId) {
   const structure = getHospitalStructure();
+  const blocker = getStructureDeletionBlocker('ward', wardId, structure);
+  if (blocker.blocked) {
+    return { deleted: false, reason: blocker.reason };
+  }
 
   const roomIdsToDelete = structure.rooms
     .filter((r) => r.wardId === wardId)
@@ -236,6 +344,7 @@ export function deleteWard(wardId) {
   structure.beds = structure.beds.filter((b) => !roomIdsToDelete.includes(b.roomId));
 
   saveHospitalStructure(structure);
+  return { deleted: true };
 }
 
 // ==========================================
@@ -328,6 +437,19 @@ export function updateRoom(roomId, { wardId, roomNumber, roomType, bedCount, sta
       }
       structure.beds = structure.beds.filter((b) => b.roomId !== roomId).concat(existingBeds);
     } else {
+      // Prevent truncating beds that are occupied or assigned to active patients
+      const bedsToRemove = existingBeds.slice(newCount);
+      const activeBedIds = new Set(getActivePatients().map((p) => p.bedId).filter(Boolean));
+      const blockedBeds = bedsToRemove.filter(
+        (b) => b.status === 'Occupied' || activeBedIds.has(b.bedId)
+      );
+      if (blockedBeds.length > 0) {
+        const bedLabels = blockedBeds.map((b) => b.bedNumber).join(', ');
+        throw new Error(
+          `Cannot reduce bed count to ${newCount}: ${bedLabels} ${blockedBeds.length === 1 ? 'is' : 'are'} currently occupied or assigned to an active patient. Reassign or discharge patients first.`
+        );
+      }
+
       // Truncate beds to newCount
       const keptBeds = existingBeds.slice(0, newCount);
       structure.beds = structure.beds.filter((b) => b.roomId !== roomId).concat(keptBeds);
@@ -340,13 +462,21 @@ export function updateRoom(roomId, { wardId, roomNumber, roomType, bedCount, sta
 
 /**
  * Delete a room and its associated beds.
+ * Blocked if any occupied beds or active patient assignments exist in this room.
  * @param {string} roomId
+ * @returns {{ deleted: boolean, reason?: string }}
  */
 export function deleteRoom(roomId) {
   const structure = getHospitalStructure();
+  const blocker = getStructureDeletionBlocker('room', roomId, structure);
+  if (blocker.blocked) {
+    return { deleted: false, reason: blocker.reason };
+  }
+
   structure.rooms = structure.rooms.filter((r) => r.roomId !== roomId);
   structure.beds = structure.beds.filter((b) => b.roomId !== roomId);
   saveHospitalStructure(structure);
+  return { deleted: true };
 }
 
 // ==========================================

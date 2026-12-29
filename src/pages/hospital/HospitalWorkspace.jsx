@@ -257,7 +257,7 @@ export default function HospitalWorkspace() {
           {nextAreas.map((item, idx) => (
             <Card
               key={idx}
-              hover
+              hover={item.isActive}
               style={{
                 display: 'flex',
                 flexDirection: 'column',

@@ -833,7 +833,7 @@ export default function DoctorDashboard() {
               { title: 'Real-Time Round Progression', badge: 'Execution', status: 'Coming in 3B', statusType: 'pending', desc: 'Mark bedside visits complete and advance the queue with zero administrative overhead.' },
               { title: 'Delay & Pause Reporting', badge: 'Coordination', status: 'Future', statusType: 'pending', desc: 'Notify nursing staff when delays occur, keeping families informed without phone calls.' },
             ].map((item, idx) => (
-              <Card key={idx} hover>
+              <Card key={idx}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
                   <Badge variant="blue">{item.badge}</Badge>
                   <StatusIndicator status={item.statusType} label={item.status} />

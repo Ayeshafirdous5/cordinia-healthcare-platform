@@ -6,11 +6,11 @@ export default function Header() {
   const location = useLocation();
 
   const navLinks = [
-    { label: 'Overview', path: '/' },
-    { label: 'Admin', path: '/admin' },
-    { label: 'Doctor', path: '/doctor' },
-    { label: 'Nurse', path: '/nurse' },
-    { label: 'Patient', path: '/patient' },
+    { label: 'Overview', path: '/', matchExact: true },
+    { label: 'Admin', path: '/admin', matchPrefixes: ['/admin', '/hospital'] },
+    { label: 'Doctor', path: '/doctor', matchPrefixes: ['/doctor'] },
+    { label: 'Nurse', path: '/nurse', matchPrefixes: ['/nurse'] },
+    { label: 'Patient Portal', path: '/patient/access', matchPrefixes: ['/patient'] },
   ];
 
   return (
@@ -30,7 +30,9 @@ export default function Header() {
 
         <nav className="nav-links">
           {navLinks.map((link) => {
-            const isActive = location.pathname === link.path;
+            const isActive = link.matchExact
+              ? location.pathname === link.path
+              : (link.matchPrefixes || [link.path]).some(p => location.pathname.startsWith(p));
             return (
               <Link
                 key={link.path}
@@ -41,9 +43,6 @@ export default function Header() {
               </Link>
             );
           })}
-          <Link to="/patient/access" className="btn btn-outline btn-sm" style={{ marginLeft: '0.5rem' }}>
-            Patient Access
-          </Link>
         </nav>
       </div>
     </header>

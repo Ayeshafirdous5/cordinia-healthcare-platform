@@ -38,6 +38,10 @@ export default function AppLayout() {
 
   const context = getRoleContext(location.pathname);
 
+  const isHospitalSubPage = ['/hospital/structure', '/hospital/staff', '/hospital/patients'].some(
+    p => location.pathname.startsWith(p)
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
       <Header />
@@ -57,6 +61,14 @@ export default function AppLayout() {
               &larr; Overview
             </Link>
             <span style={{ color: 'var(--color-border-strong)' }}>/</span>
+            {isHospitalSubPage && (
+              <>
+                <Link to="/hospital/workspace" style={{ color: 'var(--color-text-muted)', fontSize: 'var(--font-size-sm)' }}>
+                  Hospital Workspace
+                </Link>
+                <span style={{ color: 'var(--color-border-strong)' }}>/</span>
+              </>
+            )}
             <span style={{ fontSize: 'var(--font-size-sm)', fontWeight: '600', color: 'var(--color-brand-navy)' }}>
               {context.title}
             </span>

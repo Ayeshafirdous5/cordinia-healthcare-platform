@@ -578,6 +578,17 @@
   border: 1px solid #a7f3d0;
 }
 
+.bed-chip-occupied {
+  background-color: var(--color-rose-light);
+  color: #9f1239;
+  border: 1px solid #fecdd3;
+}
+
+.status-dot-occupied {
+  background-color: var(--color-rose);
+  box-shadow: 0 0 0 2px var(--color-rose-light);
+}
+
 /* =========================================
    TAB NAVIGATION & STAFF TABLES
    ========================================= */

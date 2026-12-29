@@ -95,15 +95,21 @@ export default function RoomModal({
       return;
     }
 
-    onSave({
-      wardId: formData.wardId,
-      roomNumber: roomNumTrimmed,
-      roomType: formData.roomType,
-      bedCount: bedsNum,
-      status: 'Available',
-    });
-
-    onClose();
+    try {
+      onSave({
+        wardId: formData.wardId,
+        roomNumber: roomNumTrimmed,
+        roomType: formData.roomType,
+        bedCount: bedsNum,
+        status: 'Available',
+      });
+      onClose();
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        bedCount: err?.message || 'Unable to save room changes.',
+      }));
+    }
   };
 
   // Helper to format ward label with floor
