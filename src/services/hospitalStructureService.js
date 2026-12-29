@@ -50,43 +50,102 @@ const PATIENTS_STORAGE_KEY = 'cordinia_patients';
  * @property {BedRecord[]} beds
  */
 
-const EMPTY_STRUCTURE = {
-  floors: [],
-  wards: [],
-  rooms: [],
-  beds: [],
-};
+function createEmptyStructure() {
+  return {
+    floors: [],
+    wards: [],
+    rooms: [],
+    beds: [],
+  };
+}
+
+function readStructureStorage() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch (err) {
+    return { exists: false, valid: false, data: createEmptyStructure(), readError: err };
+  }
+
+  if (raw === null) {
+    return { exists: false, valid: true, data: createEmptyStructure(), readError: null };
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    const isValid =
+      parsed &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      Array.isArray(parsed.floors) &&
+      Array.isArray(parsed.wards) &&
+      Array.isArray(parsed.rooms) &&
+      Array.isArray(parsed.beds);
+    if (!isValid) {
+      console.warn('Hospital structure data in localStorage has an invalid format.');
+      return { exists: true, valid: false, data: createEmptyStructure(), readError: null };
+    }
+    return {
+      exists: true,
+      valid: true,
+      data: {
+        floors: parsed.floors,
+        wards: parsed.wards,
+        rooms: parsed.rooms,
+        beds: parsed.beds,
+      },
+      readError: null,
+    };
+  } catch (err) {
+    console.warn('Failed to read hospital structure from localStorage:', err);
+    return { exists: true, valid: false, data: createEmptyStructure(), readError: err };
+  }
+}
+
+function readStructureForWrite() {
+  const stored = readStructureStorage();
+  if (stored.readError && !stored.exists) {
+    const err = new Error('Unable to access browser storage. Please verify storage permissions and try again.');
+    err.field = 'form';
+    throw err;
+  }
+  if (stored.exists && !stored.valid) {
+    const err = new Error(
+      'Unable to save: existing hospital structure data in browser storage appears corrupted and was preserved to prevent data loss.'
+    );
+    err.code = 'STORAGE_CORRUPTED';
+    err.field = 'form';
+    throw err;
+  }
+  return stored.data;
+}
 
 /**
  * Read the entire hospital structure from local storage.
  * @returns {HospitalStructure}
  */
 export function getHospitalStructure() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...EMPTY_STRUCTURE };
-    const parsed = JSON.parse(raw);
-    return {
-      floors: Array.isArray(parsed.floors) ? parsed.floors : [],
-      wards: Array.isArray(parsed.wards) ? parsed.wards : [],
-      rooms: Array.isArray(parsed.rooms) ? parsed.rooms : [],
-      beds: Array.isArray(parsed.beds) ? parsed.beds : [],
-    };
-  } catch (err) {
-    console.warn('Failed to read hospital structure from localStorage:', err);
-    return { ...EMPTY_STRUCTURE };
-  }
+  const stored = readStructureStorage();
+  return stored.valid ? stored.data : createEmptyStructure();
 }
 
 /**
- * Save hospital structure to local storage.
+ * Save hospital structure to local storage. Refuses to overwrite corrupted existing data.
  * @param {HospitalStructure} structure
  */
 export function saveHospitalStructure(structure) {
+  readStructureForWrite();
+
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(structure));
   } catch (err) {
     console.warn('Failed to save hospital structure to localStorage:', err);
+    const saveErr = new Error(
+      'Unable to save hospital structure to browser storage. Please ensure storage is enabled and not full.'
+    );
+    saveErr.code = 'STORAGE_WRITE_FAILED';
+    saveErr.field = 'form';
+    throw saveErr;
   }
 }
 
@@ -203,7 +262,7 @@ export function getStructureDeletionBlocker(type, id, existingStructure = null) 
  * @returns {FloorRecord}
  */
 export function addFloor({ floorName, floorNumber, status = 'Active' }) {
-  const structure = getHospitalStructure();
+  const structure = readStructureForWrite();
   const newFloor = {
     floorId: generateId('fl'),
     floorName: floorName.trim(),
@@ -226,7 +285,7 @@ export function addFloor({ floorName, floorNumber, status = 'Active' }) {
  * @returns {FloorRecord | null}
  */
 export function updateFloor(floorId, { floorName, floorNumber, status = 'Active' }) {
-  const structure = getHospitalStructure();
+  const structure = readStructureForWrite();
   const index = structure.floors.findIndex((f) => f.floorId === floorId);
   if (index === -1) return null;
 
@@ -249,30 +308,34 @@ export function updateFloor(floorId, { floorName, floorNumber, status = 'Active'
  * @returns {{ deleted: boolean, reason?: string }}
  */
 export function deleteFloor(floorId) {
-  const structure = getHospitalStructure();
-  const blocker = getStructureDeletionBlocker('floor', floorId, structure);
-  if (blocker.blocked) {
-    return { deleted: false, reason: blocker.reason };
+  try {
+    const structure = readStructureForWrite();
+    const blocker = getStructureDeletionBlocker('floor', floorId, structure);
+    if (blocker.blocked) {
+      return { deleted: false, reason: blocker.reason };
+    }
+
+    // Find wards on this floor
+    const wardIdsToDelete = structure.wards
+      .filter((w) => w.floorId === floorId)
+      .map((w) => w.wardId);
+
+    // Find rooms in these wards
+    const roomIdsToDelete = structure.rooms
+      .filter((r) => wardIdsToDelete.includes(r.wardId))
+      .map((r) => r.roomId);
+
+    // Cascade delete
+    structure.floors = structure.floors.filter((f) => f.floorId !== floorId);
+    structure.wards = structure.wards.filter((w) => w.floorId !== floorId);
+    structure.rooms = structure.rooms.filter((r) => !wardIdsToDelete.includes(r.wardId));
+    structure.beds = structure.beds.filter((b) => !roomIdsToDelete.includes(b.roomId));
+
+    saveHospitalStructure(structure);
+    return { deleted: true };
+  } catch (err) {
+    return { deleted: false, reason: err?.message || 'Unable to delete floor.' };
   }
-
-  // Find wards on this floor
-  const wardIdsToDelete = structure.wards
-    .filter((w) => w.floorId === floorId)
-    .map((w) => w.wardId);
-
-  // Find rooms in these wards
-  const roomIdsToDelete = structure.rooms
-    .filter((r) => wardIdsToDelete.includes(r.wardId))
-    .map((r) => r.roomId);
-
-  // Cascade delete
-  structure.floors = structure.floors.filter((f) => f.floorId !== floorId);
-  structure.wards = structure.wards.filter((w) => w.floorId !== floorId);
-  structure.rooms = structure.rooms.filter((r) => !wardIdsToDelete.includes(r.wardId));
-  structure.beds = structure.beds.filter((b) => !roomIdsToDelete.includes(b.roomId));
-
-  saveHospitalStructure(structure);
-  return { deleted: true };
 }
 
 // ==========================================
@@ -285,7 +348,7 @@ export function deleteFloor(floorId) {
  * @returns {WardRecord}
  */
 export function addWard({ floorId, wardName, wardType, status = 'Active' }) {
-  const structure = getHospitalStructure();
+  const structure = readStructureForWrite();
   const newWard = {
     wardId: generateId('wd'),
     floorId,
@@ -306,7 +369,7 @@ export function addWard({ floorId, wardName, wardType, status = 'Active' }) {
  * @returns {WardRecord | null}
  */
 export function updateWard(wardId, { floorId, wardName, wardType, status = 'Active' }) {
-  const structure = getHospitalStructure();
+  const structure = readStructureForWrite();
   const index = structure.wards.findIndex((w) => w.wardId === wardId);
   if (index === -1) return null;
 
@@ -329,22 +392,26 @@ export function updateWard(wardId, { floorId, wardName, wardType, status = 'Acti
  * @returns {{ deleted: boolean, reason?: string }}
  */
 export function deleteWard(wardId) {
-  const structure = getHospitalStructure();
-  const blocker = getStructureDeletionBlocker('ward', wardId, structure);
-  if (blocker.blocked) {
-    return { deleted: false, reason: blocker.reason };
+  try {
+    const structure = readStructureForWrite();
+    const blocker = getStructureDeletionBlocker('ward', wardId, structure);
+    if (blocker.blocked) {
+      return { deleted: false, reason: blocker.reason };
+    }
+
+    const roomIdsToDelete = structure.rooms
+      .filter((r) => r.wardId === wardId)
+      .map((r) => r.roomId);
+
+    structure.wards = structure.wards.filter((w) => w.wardId !== wardId);
+    structure.rooms = structure.rooms.filter((r) => r.wardId !== wardId);
+    structure.beds = structure.beds.filter((b) => !roomIdsToDelete.includes(b.roomId));
+
+    saveHospitalStructure(structure);
+    return { deleted: true };
+  } catch (err) {
+    return { deleted: false, reason: err?.message || 'Unable to delete ward.' };
   }
-
-  const roomIdsToDelete = structure.rooms
-    .filter((r) => r.wardId === wardId)
-    .map((r) => r.roomId);
-
-  structure.wards = structure.wards.filter((w) => w.wardId !== wardId);
-  structure.rooms = structure.rooms.filter((r) => r.wardId !== wardId);
-  structure.beds = structure.beds.filter((b) => !roomIdsToDelete.includes(b.roomId));
-
-  saveHospitalStructure(structure);
-  return { deleted: true };
 }
 
 // ==========================================
@@ -376,7 +443,7 @@ function createBedsForRoom(roomId, bedCount) {
  * @returns {RoomRecord}
  */
 export function addRoom({ wardId, roomNumber, roomType, bedCount, status = 'Available' }) {
-  const structure = getHospitalStructure();
+  const structure = readStructureForWrite();
   const count = Math.max(1, Number(bedCount) || 1);
   const roomId = generateId('rm');
 
@@ -406,7 +473,7 @@ export function addRoom({ wardId, roomNumber, roomType, bedCount, status = 'Avai
  * @returns {RoomRecord | null}
  */
 export function updateRoom(roomId, { wardId, roomNumber, roomType, bedCount, status = 'Available' }) {
-  const structure = getHospitalStructure();
+  const structure = readStructureForWrite();
   const index = structure.rooms.findIndex((r) => r.roomId === roomId);
   if (index === -1) return null;
 
@@ -445,9 +512,11 @@ export function updateRoom(roomId, { wardId, roomNumber, roomType, bedCount, sta
       );
       if (blockedBeds.length > 0) {
         const bedLabels = blockedBeds.map((b) => b.bedNumber).join(', ');
-        throw new Error(
+        const err = new Error(
           `Cannot reduce bed count to ${newCount}: ${bedLabels} ${blockedBeds.length === 1 ? 'is' : 'are'} currently occupied or assigned to an active patient. Reassign or discharge patients first.`
         );
+        err.field = 'bedCount';
+        throw err;
       }
 
       // Truncate beds to newCount
@@ -467,16 +536,20 @@ export function updateRoom(roomId, { wardId, roomNumber, roomType, bedCount, sta
  * @returns {{ deleted: boolean, reason?: string }}
  */
 export function deleteRoom(roomId) {
-  const structure = getHospitalStructure();
-  const blocker = getStructureDeletionBlocker('room', roomId, structure);
-  if (blocker.blocked) {
-    return { deleted: false, reason: blocker.reason };
-  }
+  try {
+    const structure = readStructureForWrite();
+    const blocker = getStructureDeletionBlocker('room', roomId, structure);
+    if (blocker.blocked) {
+      return { deleted: false, reason: blocker.reason };
+    }
 
-  structure.rooms = structure.rooms.filter((r) => r.roomId !== roomId);
-  structure.beds = structure.beds.filter((b) => b.roomId !== roomId);
-  saveHospitalStructure(structure);
-  return { deleted: true };
+    structure.rooms = structure.rooms.filter((r) => r.roomId !== roomId);
+    structure.beds = structure.beds.filter((b) => b.roomId !== roomId);
+    saveHospitalStructure(structure);
+    return { deleted: true };
+  } catch (err) {
+    return { deleted: false, reason: err?.message || 'Unable to delete room.' };
+  }
 }
 
 // ==========================================

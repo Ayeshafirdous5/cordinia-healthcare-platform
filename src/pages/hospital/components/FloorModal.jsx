@@ -69,13 +69,20 @@ export default function FloorModal({
       return;
     }
 
-    onSave({
-      floorName: nameTrimmed,
-      floorNumber: Number(formData.floorNumber),
-      status: 'Active',
-    });
-
-    onClose();
+    try {
+      onSave({
+        floorName: nameTrimmed,
+        floorNumber: Number(formData.floorNumber),
+        status: 'Active',
+      });
+      onClose();
+    } catch (err) {
+      const field = err?.field || 'form';
+      setErrors((prev) => ({
+        ...prev,
+        [field]: err?.message || 'Unable to save floor.',
+      }));
+    }
   };
 
   return (
@@ -86,6 +93,23 @@ export default function FloorModal({
     >
       <form onSubmit={handleSubmit} noValidate>
         <div className="modal-body">
+          {errors.form && (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--color-rose-light)',
+                border: '1px solid #fecdd3',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.75rem',
+                marginBottom: '1rem',
+                fontSize: 'var(--font-size-sm)',
+                color: '#9f1239',
+                lineHeight: 1.5,
+              }}
+            >
+              {errors.form}
+            </div>
+          )}
           <FormField
             id="floorName"
             label="Floor Name"

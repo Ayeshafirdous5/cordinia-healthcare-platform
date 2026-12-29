@@ -113,8 +113,8 @@ export default function PatientModal({
       }
       return updated;
     });
-    if (errors[name]) {
-      setErrors((prev) => ({ ...prev, [name]: '' }));
+    if (errors[name] || errors.form) {
+      setErrors((prev) => ({ ...prev, [name]: '', form: '' }));
     }
   };
 
@@ -180,12 +180,7 @@ export default function PatientModal({
       onClose();
     } catch (err) {
       const msg = err?.message || 'Unable to save patient record.';
-      const lower = msg.toLowerCase();
-      let field = 'bedId';
-      if (lower.includes('doctor')) field = 'assignedDoctorId';
-      else if (lower.includes('floor')) field = 'floorId';
-      else if (lower.includes('ward')) field = 'wardId';
-      else if (lower.includes('room')) field = 'roomId';
+      const field = err?.field || 'form';
       setErrors((prev) => ({ ...prev, [field]: msg }));
     }
   };
@@ -216,6 +211,23 @@ export default function PatientModal({
     >
       <form onSubmit={handleSubmit} noValidate>
         <div className="modal-body">
+          {errors.form && (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--color-rose-light)',
+                border: '1px solid #fecdd3',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.75rem',
+                marginBottom: '1rem',
+                fontSize: 'var(--font-size-sm)',
+                color: '#9f1239',
+                lineHeight: 1.5,
+              }}
+            >
+              {errors.form}
+            </div>
+          )}
           {/* Read-only fields when editing */}
           {isEditing && (
             <div

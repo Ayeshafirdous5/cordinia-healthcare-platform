@@ -20,15 +20,54 @@ const STORAGE_KEY = 'cordinia_hospital_workspace';
  * @property {'workspace_created' | 'configured' | 'active'} status - Status lifecycle
  */
 
+function readWorkspaceStorage() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch (err) {
+    return { exists: false, valid: false, data: null, readError: err };
+  }
+
+  if (raw === null) {
+    return { exists: false, valid: true, data: null, readError: null };
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    const isValidObject = Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+    if (!isValidObject) {
+      console.warn('Hospital workspace in localStorage has an invalid format.');
+      return { exists: true, valid: false, data: null, readError: null };
+    }
+    return { exists: true, valid: true, data: parsed, readError: null };
+  } catch (err) {
+    console.warn('Failed to parse hospital workspace from localStorage:', err);
+    return { exists: true, valid: false, data: null, readError: err };
+  }
+}
+
 /**
  * Save or update the hospital workspace in local storage.
  * When a workspace already exists, preserves hospitalId, createdAt, and status
- * and records updatedAt.
+ * and records updatedAt. Refuses to overwrite corrupted existing data.
  * @param {Omit<HospitalRecord, 'hospitalId' | 'createdAt' | 'status'>} inputData
  * @returns {HospitalRecord}
  */
 export function saveHospitalWorkspace(inputData) {
-  const existing = getHospitalWorkspace();
+  const stored = readWorkspaceStorage();
+  if (stored.readError && !stored.exists) {
+    throw new Error('Unable to access browser storage. Please verify storage permissions and try again.');
+  }
+  if (stored.exists && !stored.valid) {
+    const err = new Error(
+      'Unable to save: existing hospital workspace data in browser storage appears corrupted and was preserved to prevent data loss.'
+    );
+    err.code = 'STORAGE_CORRUPTED';
+    err.field = 'form';
+    throw err;
+  }
+
+  const existing = stored.data;
   const now = new Date().toISOString();
 
   const record = existing
@@ -60,6 +99,12 @@ export function saveHospitalWorkspace(inputData) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(record));
   } catch (err) {
     console.warn('Failed to save hospital workspace to localStorage:', err);
+    const saveErr = new Error(
+      'Unable to save hospital workspace to browser storage. Please ensure storage is enabled and not full.'
+    );
+    saveErr.code = 'STORAGE_WRITE_FAILED';
+    saveErr.field = 'form';
+    throw saveErr;
   }
 
   return record;
@@ -70,14 +115,8 @@ export function saveHospitalWorkspace(inputData) {
  * @returns {HospitalRecord | null}
  */
 export function getHospitalWorkspace() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw);
-  } catch (err) {
-    console.warn('Failed to read hospital workspace from localStorage:', err);
-    return null;
-  }
+  const stored = readWorkspaceStorage();
+  return stored.valid ? stored.data : null;
 }
 
 /**

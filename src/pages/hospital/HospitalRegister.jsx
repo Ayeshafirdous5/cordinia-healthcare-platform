@@ -23,6 +23,7 @@ export default function HospitalRegister() {
   const [touched, setTouched] = useState({});
   const [existingWorkspace, setExistingWorkspace] = useState(null);
   const [confirmUpdateOpen, setConfirmUpdateOpen] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   useEffect(() => {
     const existing = getHospitalWorkspace();
@@ -101,6 +102,9 @@ export default function HospitalRegister() {
       const fieldError = validateField(name, value);
       setErrors((prev) => ({ ...prev, [name]: fieldError }));
     }
+    if (submitError) {
+      setSubmitError('');
+    }
   };
 
   const handleBlur = (e) => {
@@ -144,20 +148,28 @@ export default function HospitalRegister() {
   };
 
   const persistWorkspace = () => {
-    // Save locally via hospital service (preserves ID/createdAt/status when updating)
-    saveHospitalWorkspace({
-      hospitalName: formData.hospitalName,
-      registrationId: formData.registrationId,
-      location: formData.location,
-      contactEmail: formData.contactEmail,
-      contactPhone: formData.contactPhone,
-      floorCount: Number(formData.floorCount),
-      wardCount: Number(formData.wardCount),
-    });
+    try {
+      // Save locally via hospital service (preserves ID/createdAt/status when updating)
+      saveHospitalWorkspace({
+        hospitalName: formData.hospitalName,
+        registrationId: formData.registrationId,
+        location: formData.location,
+        contactEmail: formData.contactEmail,
+        contactPhone: formData.contactPhone,
+        floorCount: Number(formData.floorCount),
+        wardCount: Number(formData.wardCount),
+      });
 
-    setConfirmUpdateOpen(false);
-    // Navigate to hospital workspace
-    navigate('/hospital/workspace');
+      setSubmitError('');
+      setConfirmUpdateOpen(false);
+      // Navigate to hospital workspace
+      navigate('/hospital/workspace');
+    } catch (err) {
+      setConfirmUpdateOpen(false);
+      setSubmitError(
+        err?.message || 'Unable to save hospital workspace. Please check browser storage and try again.'
+      );
+    }
   };
 
   return (
@@ -351,6 +363,22 @@ export default function HospitalRegister() {
 
         {/* Submit Actions */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '2rem' }}>
+          {submitError && (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--color-rose-light)',
+                border: '1px solid #fecdd3',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.875rem 1rem',
+                fontSize: 'var(--font-size-sm)',
+                color: '#9f1239',
+                lineHeight: 1.5,
+              }}
+            >
+              {submitError}
+            </div>
+          )}
           <Button type="submit" variant="primary" size="lg" fullWidth>
             {existingWorkspace ? 'Update Hospital Workspace →' : 'Create Hospital Workspace →'}
           </Button>

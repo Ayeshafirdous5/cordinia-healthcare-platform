@@ -105,9 +105,10 @@ export default function RoomModal({
       });
       onClose();
     } catch (err) {
+      const field = err?.field || 'form';
       setErrors((prev) => ({
         ...prev,
-        bedCount: err?.message || 'Unable to save room changes.',
+        [field]: err?.message || 'Unable to save room changes.',
       }));
     }
   };
@@ -126,6 +127,23 @@ export default function RoomModal({
     >
       <form onSubmit={handleSubmit} noValidate>
         <div className="modal-body">
+          {errors.form && (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--color-rose-light)',
+                border: '1px solid #fecdd3',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.75rem',
+                marginBottom: '1rem',
+                fontSize: 'var(--font-size-sm)',
+                color: '#9f1239',
+                lineHeight: 1.5,
+              }}
+            >
+              {errors.form}
+            </div>
+          )}
           {/* Ward selection */}
           <div className="form-group">
             <label className="form-label" htmlFor="wardId">

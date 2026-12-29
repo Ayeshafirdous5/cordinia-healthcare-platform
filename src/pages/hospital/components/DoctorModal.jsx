@@ -115,9 +115,10 @@ export default function DoctorModal({
 
       onClose();
     } catch (err) {
+      const field = err?.field || 'form';
       setErrors((prev) => ({
         ...prev,
-        status: err?.message || 'Unable to update doctor status.',
+        [field]: err?.message || 'Unable to save doctor record.',
       }));
     }
   };
@@ -130,6 +131,23 @@ export default function DoctorModal({
     >
       <form onSubmit={handleSubmit} noValidate>
         <div className="modal-body">
+          {errors.form && (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--color-rose-light)',
+                border: '1px solid #fecdd3',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.75rem',
+                marginBottom: '1rem',
+                fontSize: 'var(--font-size-sm)',
+                color: '#9f1239',
+                lineHeight: 1.5,
+              }}
+            >
+              {errors.form}
+            </div>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
             <FormField
               id="name"

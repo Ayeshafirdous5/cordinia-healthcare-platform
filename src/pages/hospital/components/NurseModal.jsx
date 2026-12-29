@@ -94,16 +94,24 @@ export default function NurseModal({
       return;
     }
 
-    onSave({
-      name: nameTrimmed,
-      employeeId: empIdTrimmed,
-      departmentOrWard: deptTrimmed,
-      phone: formData.phone.trim(),
-      email: formData.email.trim(),
-      status: formData.status,
-    });
+    try {
+      onSave({
+        name: nameTrimmed,
+        employeeId: empIdTrimmed,
+        departmentOrWard: deptTrimmed,
+        phone: formData.phone.trim(),
+        email: formData.email.trim(),
+        status: formData.status,
+      });
 
-    onClose();
+      onClose();
+    } catch (err) {
+      const field = err?.field || 'form';
+      setErrors((prev) => ({
+        ...prev,
+        [field]: err?.message || 'Unable to save nurse record.',
+      }));
+    }
   };
 
   return (
@@ -114,6 +122,23 @@ export default function NurseModal({
     >
       <form onSubmit={handleSubmit} noValidate>
         <div className="modal-body">
+          {errors.form && (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--color-rose-light)',
+                border: '1px solid #fecdd3',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.75rem',
+                marginBottom: '1rem',
+                fontSize: 'var(--font-size-sm)',
+                color: '#9f1239',
+                lineHeight: 1.5,
+              }}
+            >
+              {errors.form}
+            </div>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
             <FormField
               id="nurseName"

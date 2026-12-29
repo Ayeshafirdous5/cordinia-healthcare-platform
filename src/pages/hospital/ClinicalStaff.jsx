@@ -123,21 +123,24 @@ export default function ClinicalStaff() {
 
   // Delete Execution
   const handleExecuteDelete = () => {
+    let result = { deleted: false };
     if (deleteDialog.type === 'doctor') {
-      const result = deleteDoctor(deleteDialog.id);
-      if (!result.deleted) {
-        setDeleteDialog((prev) => ({
-          ...prev,
-          blockedReason:
-            result.reason ||
-            'Cannot delete doctor while active patients or rounds are assigned.',
-        }));
-        loadData();
-        return;
-      }
+      result = deleteDoctor(deleteDialog.id);
     } else if (deleteDialog.type === 'nurse') {
-      deleteNurse(deleteDialog.id);
+      result = deleteNurse(deleteDialog.id);
     }
+
+    if (!result?.deleted) {
+      setDeleteDialog((prev) => ({
+        ...prev,
+        blockedReason:
+          result?.reason ||
+          'Cannot remove this staff member right now.',
+      }));
+      loadData();
+      return;
+    }
+
     setDeleteDialog({
       isOpen: false,
       type: null,

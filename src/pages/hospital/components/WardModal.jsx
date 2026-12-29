@@ -86,14 +86,21 @@ export default function WardModal({
       return;
     }
 
-    onSave({
-      floorId: formData.floorId,
-      wardName: nameTrimmed,
-      wardType: formData.wardType,
-      status: 'Active',
-    });
-
-    onClose();
+    try {
+      onSave({
+        floorId: formData.floorId,
+        wardName: nameTrimmed,
+        wardType: formData.wardType,
+        status: 'Active',
+      });
+      onClose();
+    } catch (err) {
+      const field = err?.field || 'form';
+      setErrors((prev) => ({
+        ...prev,
+        [field]: err?.message || 'Unable to save ward.',
+      }));
+    }
   };
 
   return (
@@ -104,6 +111,23 @@ export default function WardModal({
     >
       <form onSubmit={handleSubmit} noValidate>
         <div className="modal-body">
+          {errors.form && (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--color-rose-light)',
+                border: '1px solid #fecdd3',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.75rem',
+                marginBottom: '1rem',
+                fontSize: 'var(--font-size-sm)',
+                color: '#9f1239',
+                lineHeight: 1.5,
+              }}
+            >
+              {errors.form}
+            </div>
+          )}
           {/* Floor selection */}
           <div className="form-group">
             <label className="form-label" htmlFor="floorId">

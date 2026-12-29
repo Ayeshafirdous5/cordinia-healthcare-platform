@@ -37,39 +37,94 @@ const ROUNDS_STORAGE_KEY = 'cordinia_doctor_rounds';
  * @property {NurseRecord[]} nurses
  */
 
-const EMPTY_STAFF_DATA = {
-  doctors: [],
-  nurses: [],
-};
+function createEmptyStaffData() {
+  return {
+    doctors: [],
+    nurses: [],
+  };
+}
+
+function readStaffStorage() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch (err) {
+    return { exists: false, valid: false, data: createEmptyStaffData(), readError: err };
+  }
+
+  if (raw === null) {
+    return { exists: false, valid: true, data: createEmptyStaffData(), readError: null };
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    const isValid =
+      parsed &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      Array.isArray(parsed.doctors) &&
+      Array.isArray(parsed.nurses);
+    if (!isValid) {
+      console.warn('Clinical staff data in localStorage has an invalid format.');
+      return { exists: true, valid: false, data: createEmptyStaffData(), readError: null };
+    }
+    return {
+      exists: true,
+      valid: true,
+      data: { doctors: parsed.doctors, nurses: parsed.nurses },
+      readError: null,
+    };
+  } catch (err) {
+    console.warn('Failed to read clinical staff from localStorage:', err);
+    return { exists: true, valid: false, data: createEmptyStaffData(), readError: err };
+  }
+}
+
+function readStaffForWrite() {
+  const stored = readStaffStorage();
+  if (stored.readError && !stored.exists) {
+    const err = new Error('Unable to access browser storage. Please verify storage permissions and try again.');
+    err.field = 'form';
+    throw err;
+  }
+  if (stored.exists && !stored.valid) {
+    const err = new Error(
+      'Unable to save: existing clinical staff data in browser storage appears corrupted and was preserved to prevent data loss.'
+    );
+    err.code = 'STORAGE_CORRUPTED';
+    err.field = 'form';
+    throw err;
+  }
+  return stored.data;
+}
 
 /**
  * Read all clinical staff data from local storage.
  * @returns {ClinicalStaffData}
  */
 export function getStaffData() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...EMPTY_STAFF_DATA };
-    const parsed = JSON.parse(raw);
-    return {
-      doctors: Array.isArray(parsed.doctors) ? parsed.doctors : [],
-      nurses: Array.isArray(parsed.nurses) ? parsed.nurses : [],
-    };
-  } catch (err) {
-    console.warn('Failed to read clinical staff from localStorage:', err);
-    return { ...EMPTY_STAFF_DATA };
-  }
+  const stored = readStaffStorage();
+  return stored.valid ? stored.data : createEmptyStaffData();
 }
 
 /**
- * Save staff data to local storage.
+ * Save staff data to local storage. Refuses to overwrite corrupted existing data.
  * @param {ClinicalStaffData} data
  */
 export function saveStaffData(data) {
+  // Ensure existing stored data is not corrupted before overwriting
+  readStaffForWrite();
+
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch (err) {
     console.warn('Failed to save clinical staff to localStorage:', err);
+    const saveErr = new Error(
+      'Unable to save clinical staff data to browser storage. Please ensure storage is enabled and not full.'
+    );
+    saveErr.code = 'STORAGE_WRITE_FAILED';
+    saveErr.field = 'form';
+    throw saveErr;
   }
 }
 
@@ -172,7 +227,7 @@ export function getDoctorActionBlocker(doctorId, action = 'delete', existingStaf
  * @returns {DoctorRecord}
  */
 export function addDoctor(doctorData) {
-  const staff = getStaffData();
+  const staff = readStaffForWrite();
   const newDoctor = {
     doctorId: generateId('doc'),
     name: doctorData.name.trim(),
@@ -197,7 +252,7 @@ export function addDoctor(doctorData) {
  * @returns {DoctorRecord | null}
  */
 export function updateDoctor(doctorId, doctorData) {
-  const staff = getStaffData();
+  const staff = readStaffForWrite();
   const index = staff.doctors.findIndex((d) => d.doctorId === doctorId);
   if (index === -1) return null;
 
@@ -207,7 +262,9 @@ export function updateDoctor(doctorId, doctorData) {
   if (existing.status === 'Active' && nextStatus === 'Inactive') {
     const blocker = getDoctorActionBlocker(doctorId, 'deactivate', staff);
     if (blocker.blocked) {
-      throw new Error(blocker.reason);
+      const err = new Error(blocker.reason);
+      err.field = 'status';
+      throw err;
     }
   }
 
@@ -233,15 +290,19 @@ export function updateDoctor(doctorId, doctorData) {
  * @returns {{ deleted: boolean, reason?: string }}
  */
 export function deleteDoctor(doctorId) {
-  const staff = getStaffData();
-  const blocker = getDoctorActionBlocker(doctorId, 'delete', staff);
-  if (blocker.blocked) {
-    return { deleted: false, reason: blocker.reason };
-  }
+  try {
+    const staff = readStaffForWrite();
+    const blocker = getDoctorActionBlocker(doctorId, 'delete', staff);
+    if (blocker.blocked) {
+      return { deleted: false, reason: blocker.reason };
+    }
 
-  staff.doctors = staff.doctors.filter((d) => d.doctorId !== doctorId);
-  saveStaffData(staff);
-  return { deleted: true };
+    staff.doctors = staff.doctors.filter((d) => d.doctorId !== doctorId);
+    saveStaffData(staff);
+    return { deleted: true };
+  } catch (err) {
+    return { deleted: false, reason: err?.message || 'Unable to remove doctor.' };
+  }
 }
 
 // ==========================================
@@ -254,7 +315,7 @@ export function deleteDoctor(doctorId) {
  * @returns {NurseRecord}
  */
 export function addNurse(nurseData) {
-  const staff = getStaffData();
+  const staff = readStaffForWrite();
   const newNurse = {
     nurseId: generateId('nur'),
     name: nurseData.name.trim(),
@@ -277,7 +338,7 @@ export function addNurse(nurseData) {
  * @returns {NurseRecord | null}
  */
 export function updateNurse(nurseId, nurseData) {
-  const staff = getStaffData();
+  const staff = readStaffForWrite();
   const index = staff.nurses.findIndex((n) => n.nurseId === nurseId);
   if (index === -1) return null;
 
@@ -298,11 +359,17 @@ export function updateNurse(nurseId, nurseData) {
 /**
  * Delete a nurse.
  * @param {string} nurseId
+ * @returns {{ deleted: boolean, reason?: string }}
  */
 export function deleteNurse(nurseId) {
-  const staff = getStaffData();
-  staff.nurses = staff.nurses.filter((n) => n.nurseId !== nurseId);
-  saveStaffData(staff);
+  try {
+    const staff = readStaffForWrite();
+    staff.nurses = staff.nurses.filter((n) => n.nurseId !== nurseId);
+    saveStaffData(staff);
+    return { deleted: true };
+  } catch (err) {
+    return { deleted: false, reason: err?.message || 'Unable to remove nurse.' };
+  }
 }
 
 // ==========================================
